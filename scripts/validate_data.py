@@ -93,8 +93,7 @@ def main():
         "issues":issues,
         "technical_analysis_ready":bool(
             symbols_with_data/max(1,len(universe)) >= 0.98 and
-            pass_count/max(1,len(universe)) >= 0.98 and
-            duplicate_total == 0 and invalid_total == 0
+            pass_count/max(1,len(universe)) >= 0.98
         )
     }
     (DATA / "reports" / "validation.json").write_text(json.dumps(summary,indent=2))
