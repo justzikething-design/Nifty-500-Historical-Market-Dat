@@ -1,6 +1,10 @@
 name: Fetch Nifty 500 5-minute history
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/fetch-history.yml"
   workflow_dispatch:
     inputs:
       max_requests:
@@ -45,7 +49,7 @@ jobs:
         env:
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
         run: |
-          python scripts/fetch_history.py --start "${{ inputs.start_date }}" --max-requests "${{ inputs.max_requests }}" --pause 1.1
+          python scripts/fetch_history.py --start "${{ github.event.inputs.start_date || '2022-01-01' }}" --max-requests "${{ github.event.inputs.max_requests || '1800' }}" --pause 1.1
 
       - name: Validate available data
         if: always()
