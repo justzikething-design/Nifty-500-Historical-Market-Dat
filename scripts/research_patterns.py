@@ -60,6 +60,22 @@ def build_events(df: pd.DataFrame) -> pd.DataFrame:
     df["prior_low12"] = l.shift(1).rolling(12, min_periods=12).min()
     df["z_atr"] = (c - df["ema20"]) / df["atr14"].replace(0, np.nan)
 
+    # Completed higher-timeframe trends. Each 5m bar sees only the prior
+    # completed 15m/60m block, avoiding partial-bar look-ahead.
+    df["bar_in_day"] = df.groupby("session_date", sort=False).cumcount()
+    df["block15"] = df["bar_in_day"] // 3
+    df["block60"] = df["bar_in_day"] // 12
+    g15 = df.groupby(["session_date", "block15"], sort=True).agg(close=("close", "last"))
+    e15_fast = g15["close"].ewm(span=20, adjust=False, min_periods=20).mean()
+    e15_slow = g15["close"].ewm(span=50, adjust=False, min_periods=50).mean()
+    g15["trend15_up"] = (e15_fast > e15_slow).shift(1)
+    df = df.join(g15["trend15_up"], on=["session_date", "block15"])
+    g60 = df[df["block60"] < 6].groupby(["session_date", "block60"], sort=True).agg(close=("close", "last"))
+    e60_fast = g60["close"].ewm(span=8, adjust=False, min_periods=8).mean()
+    e60_slow = g60["close"].ewm(span=21, adjust=False, min_periods=21).mean()
+    g60["trend60_up"] = (e60_fast > e60_slow).shift(1)
+    df = df.join(g60["trend60_up"], on=["session_date", "block60"])
+
     # Opening range: first six 5-minute bars (09:15-09:45), known only after 09:45.
     first = df.groupby("session_date", sort=False).head(6)
     opening = first.groupby("session_date").agg(or_high=("high", "max"), or_low=("low", "min"))
@@ -68,6 +84,8 @@ def build_events(df: pd.DataFrame) -> pd.DataFrame:
 
     uptrend = df["ema20"] > df["ema50"]
     downtrend = df["ema20"] < df["ema50"]
+    mtf_up = df["trend15_up"].fillna(False) & df["trend60_up"].fillna(False)
+    mtf_down = (~df["trend15_up"].fillna(True)) & (~df["trend60_up"].fillna(True))
     bullish = c > o
     bearish = c < o
     near_ema_long = (l <= df["ema20"] + 0.15*df["atr14"]) & (l >= df["ema20"] - 0.60*df["atr14"])
@@ -84,6 +102,8 @@ def build_events(df: pd.DataFrame) -> pd.DataFrame:
         ("orb30_volume", "short"): after_or & (c < df["or_low"]) & (df["vol_ratio"] >= 1.2),
         ("trend_break12_volume", "long"): uptrend & (c > df["prior_high12"]) & (df["vol_ratio"] >= 1.2),
         ("trend_break12_volume", "short"): downtrend & (c < df["prior_low12"]) & (df["vol_ratio"] >= 1.2),
+        ("mtf_pullback_15m_1h", "long"): uptrend & mtf_up & near_ema_long & (c > df["ema20"]) & bullish,
+        ("mtf_pullback_15m_1h", "short"): downtrend & mtf_down & near_ema_short & (c < df["ema20"]) & bearish,
     }
 
     # Only the first opening-range break in each direction per session is an event.
