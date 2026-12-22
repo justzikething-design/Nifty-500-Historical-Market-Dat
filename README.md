@@ -27,11 +27,24 @@ The downloader:
 4. Resumes from a local SQLite checkpoint and writes per-symbol Parquet files under `data/`.
 5. Applies conservative throttling and stops at the request budget so it can be resumed in later runs.
 
-Run repeatedly until all symbol-month jobs are complete:
+The GitHub Actions workflow automatically restores the previous artifact/checkpoint and continues in conservative 1,800-request batches on a 40-minute schedule. Failed requests are retried in later batches. Raw data stays in Actions artifacts rather than this public repository.
+
+For a local run, continue until all symbol-month jobs are complete:
 ```bash
-python scripts/fetch_history.py --start 2022-01-01 --max-requests 1800
+python scripts/fetch_history.py --start 2022-01-01 --max-requests 1800 --retry-errors
 python scripts/validate_data.py
 ```
+
+## Data-driven pattern research
+
+Once the full download is marked complete, the workflow runs `scripts/research_patterns.py`. It tests:
+- 5-minute EMA trend pullbacks and 15m/1h aligned pullbacks.
+- 20-bar Donchian breakouts with relative-volume confirmation.
+- 30-minute opening-range breakouts with relative-volume confirmation.
+- 2-ATR/RSI extreme mean-reversion events.
+- 12-bar trend breakouts with relative-volume confirmation.
+
+Signals are formed only after a 5-minute candle closes; entries use the next bar open; exits are measured after 3, 6 and 12 bars without crossing the NSE session boundary. Results are split into 2022–2024 development and 2025+ out-of-sample periods, with 0/5/10 bps round-trip cost sensitivity. A candidate is surfaced only if it has at least 500 out-of-sample signals, positive average net return at 5 bps, and positive average performance across at least half of represented symbols and months. This is a research screen, not proof of profitability.
 
 ## Output
 ```
