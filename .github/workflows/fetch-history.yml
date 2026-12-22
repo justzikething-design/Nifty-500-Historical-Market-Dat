@@ -1,11 +1,6 @@
 name: Fetch Nifty 500 5-minute history
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - ".github/workflows/fetch-history.yml"
-      - "scripts/fetch_history.py"
   schedule:
     - cron: "*/40 * * * *"
   workflow_dispatch:
@@ -44,7 +39,7 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Find latest successful data batch
+      - name: Find latest available data batch
         id: previous
         uses: actions/github-script@v7
         with:
@@ -57,14 +52,29 @@ jobs:
               status: 'completed',
               per_page: 100
             });
-            const previous = runs.find(r => r.conclusion === 'success' && r.id !== context.runId);
+            let previous = null;
+            for (const run of runs) {
+              if (run.id === context.runId) continue;
+              const response = await github.rest.actions.listWorkflowRunArtifacts({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                run_id: run.id,
+                per_page: 100
+              });
+              const artifact = response.data.artifacts.find(a =>
+                !a.expired && a.name.startsWith('nifty500-5m-data-batch-'));
+              if (artifact) {
+                previous = run;
+                break;
+              }
+            }
             if (!previous) {
-              core.setFailed('No previous successful data artifact is available to resume.');
+              core.setFailed('No unexpired previous data artifact is available to resume.');
               return;
             }
             core.setOutput('run_id', String(previous.id));
             core.setOutput('run_number', String(previous.run_number));
-            core.info(`Resuming from artifact of run ${previous.run_number} (${previous.id})`);
+            core.info(`Resuming from latest available artifact of run ${previous.run_number} (${previous.id}), conclusion=${previous.conclusion}`);
 
       - name: Restore previous data and checkpoint
         uses: actions/download-artifact@v4
