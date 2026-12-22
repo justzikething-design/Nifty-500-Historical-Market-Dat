@@ -138,7 +138,7 @@ def main():
     while done < args.max_requests:
         with sqlite3.connect(STATE) as db:
             job = db.execute("""SELECT symbol,instrument_key,month FROM jobs
-                WHERE status IN ('pending','error') ORDER BY month,symbol LIMIT 1""").fetchone()
+                WHERE status='pending' ORDER BY month,symbol LIMIT 1""").fetchone()
         if not job:
             break
         symbol, key, month = job
