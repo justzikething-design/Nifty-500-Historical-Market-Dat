@@ -3,8 +3,6 @@ name: Fetch Nifty 500 5-minute history
 on:
   push:
     branches: [main]
-    paths:
-      - ".github/workflows/fetch-history.yml"
   workflow_dispatch:
     inputs:
       max_requests:
