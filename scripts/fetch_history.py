@@ -169,6 +169,8 @@ def main():
     with sqlite3.connect(STATE) as db:
         total, complete, failed, pending = db.execute("""SELECT COUNT(*),
             SUM(status='complete'),SUM(status='error'),SUM(status='pending') FROM jobs""").fetchone()
+    if (pending or 0) == 0 and (failed or 0) == 0:
+        (DATA / "COMPLETE").write_text("All mapped symbol-month requests completed.\\n")
     print(json.dumps({
         "constituents_in_official_file": int(len(universe)),
         "instrument_keys_matched": int(len(matched)),
