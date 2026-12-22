@@ -1,0 +1,66 @@
+name: Fetch Nifty 500 5-minute history
+
+on:
+  workflow_dispatch:
+    inputs:
+      max_requests:
+        description: API requests in this run (keep at or below 1800)
+        required: true
+        default: "1800"
+      start_date:
+        description: Start date
+        required: true
+        default: "2022-01-01"
+
+permissions:
+  contents: read
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Check Upstox secret is configured
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+        run: |
+          if [ -z "$UPSTOX_ACCESS_TOKEN" ]; then
+            echo "::error::Add repository secret UPSTOX_ACCESS_TOKEN."
+            exit 1
+          fi
+
+      - name: Fetch next historical batch
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+        run: |
+          python scripts/fetch_history.py --start "${{ inputs.start_date }}" --max-requests "${{ inputs.max_requests }}" --pause 1.1
+
+      - name: Validate available data
+        if: always()
+        run: |
+          if [ -f data/nifty500_universe_snapshot.csv ]; then
+            python scripts/validate_data.py || true
+          else
+            echo "No universe/data output created; check fetch step."
+          fi
+
+      - name: Upload data batch artifact
+        if: always() && hashFiles('data/**') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: nifty500-5m-data-batch-${{ github.run_number }}
+          path: data/
+          retention-days: 90
+          if-no-files-found: warn
