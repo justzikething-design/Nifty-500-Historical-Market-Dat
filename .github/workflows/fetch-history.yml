@@ -3,6 +3,11 @@ name: Fetch Nifty 500 5-minute history
 on:
   push:
     branches: [main]
+    paths:
+      - ".github/workflows/fetch-history.yml"
+      - "scripts/fetch_history.py"
+  schedule:
+    - cron: "*/40 * * * *"
   workflow_dispatch:
     inputs:
       max_requests:
@@ -16,6 +21,11 @@ on:
 
 permissions:
   contents: read
+  actions: read
+
+concurrency:
+  group: nifty500-historical-download
+  cancel-in-progress: false
 
 jobs:
   fetch:
@@ -34,28 +44,69 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
+      - name: Find latest successful data batch
+        id: previous
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const runs = await github.paginate(github.rest.actions.listWorkflowRuns, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 463983513,
+              branch: 'main',
+              status: 'completed',
+              per_page: 100
+            });
+            const previous = runs.find(r => r.conclusion === 'success' && r.id !== context.runId);
+            if (!previous) {
+              core.setFailed('No previous successful data artifact is available to resume.');
+              return;
+            }
+            core.setOutput('run_id', String(previous.id));
+            core.setOutput('run_number', String(previous.run_number));
+            core.info(`Resuming from artifact of run ${previous.run_number} (${previous.id})`);
+
+      - name: Restore previous data and checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: nifty500-5m-data-batch-${{ steps.previous.outputs.run_number }}
+          run-id: ${{ steps.previous.outputs.run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          repository: ${{ github.repository }}
+          path: data
+
+      - name: Stop if dataset is already complete
+        id: completion
+        run: |
+          if [ -f data/COMPLETE ]; then
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+            echo "Dataset already marked complete."
+          else
+            echo "complete=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check Upstox secret is configured
+        if: steps.completion.outputs.complete != 'true'
         env:
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
         run: |
           if [ -z "$UPSTOX_ACCESS_TOKEN" ]; then
-            echo "::error::Add repository secret UPSTOX_ACCESS_TOKEN."
+            echo "::error::Repository secret UPSTOX_ACCESS_TOKEN is missing."
             exit 1
           fi
 
       - name: Fetch next historical batch
+        if: steps.completion.outputs.complete != 'true'
         env:
           UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
         run: |
-          python scripts/fetch_history.py --start "${{ github.event.inputs.start_date || '2022-01-01' }}" --max-requests "${{ github.event.inputs.max_requests || '1800' }}" --pause 1.1
+          python scripts/fetch_history.py --start "${{ github.event.inputs.start_date || '2022-01-01' }}" --max-requests "${{ github.event.inputs.max_requests || '1800' }}" --pause 1.1 --retry-errors
 
       - name: Validate available data
-        if: always()
+        if: always() && steps.completion.outputs.complete != 'true'
         run: |
           if [ -f data/nifty500_universe_snapshot.csv ]; then
             python scripts/validate_data.py || true
-          else
-            echo "No universe/data output created; check fetch step."
           fi
 
       - name: Upload data batch artifact
