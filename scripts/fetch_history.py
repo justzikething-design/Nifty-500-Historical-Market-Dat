@@ -107,6 +107,8 @@ def main():
                     help="Maximum API calls this run; run again to resume.")
     ap.add_argument("--pause", type=float, default=1.1,
                     help="Seconds between requests; respects the 2,000/30-minute ceiling.")
+    ap.add_argument("--retry-errors", action="store_true",
+                    help="Retry previously failed jobs once in this run.")
     args = ap.parse_args()
     token = os.getenv("UPSTOX_ACCESS_TOKEN")
     if not token:
@@ -118,6 +120,10 @@ def main():
         sys.exit("--end must be on or after --start.")
 
     init_db()
+    if args.retry_errors:
+        with sqlite3.connect(STATE) as db:
+            db.execute("UPDATE jobs SET status='pending' WHERE status='error'")
+            db.commit()
     session = requests.Session()
     universe = get_universe(session)
     mapping = get_instrument_map(session)
