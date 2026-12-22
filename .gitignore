@@ -1,0 +1,6 @@
+# Never commit licensed market data, credentials, checkpoints, or local reports.
+data/
+.env
+*.sqlite
+__pycache__/
+.venv/
