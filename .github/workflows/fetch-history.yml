@@ -119,6 +119,14 @@ jobs:
             python scripts/validate_data.py || true
           fi
 
+      - name: Run pattern research after full download
+        if: always()
+        run: |
+          if [ -f data/COMPLETE ] && [ ! -f data/research/pattern_summary.csv ]; then
+            python scripts/validate_data.py
+            python scripts/research_patterns.py
+          fi
+
       - name: Upload data batch artifact
         if: always() && hashFiles('data/**') != ''
         uses: actions/upload-artifact@v4
