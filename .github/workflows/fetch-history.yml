@@ -122,7 +122,7 @@ jobs:
       - name: Run pattern research after full download
         if: always()
         run: |
-          if [ -f data/COMPLETE ] && [ ! -f data/research/pattern_summary.csv ]; then
+          if [ -f data/COMPLETE ] && { [ ! -f data/research/pattern_summary.csv ] || [ ! -f data/research/candidates_to_investigate.csv ]; }; then
             python scripts/validate_data.py
             python scripts/research_patterns.py
           fi
